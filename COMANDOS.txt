@@ -1,0 +1,204 @@
+=====================================================================
+ COMANDOS DE TERMINAL - GerenciamentoMercado
+=====================================================================
+ Rode tudo na pasta raiz do projeto (onde esta o pom.xml).
+ Requisito: Java 21  ->  java -version
+ No Windows, use o Git Bash (vem com o Git): os comandos abaixo
+ funcionam do jeito que estao. No CMD, troque ./mvnw por mvnw.cmd
+ (os curl com JSON NAO funcionam bem no CMD/PowerShell).
+ Linux/Mac, se der "permission denied":  chmod +x mvnw
+
+
+---------------------------------------------------------------------
+ 1) TESTES (JUnit 5 + Mockito)
+---------------------------------------------------------------------
+
+ # Compila e roda todos os testes (e o mesmo comando da pipeline)
+ ./mvnw clean verify
+
+ # So os testes
+ ./mvnw test
+
+ # Uma classe de teste especifica
+ ./mvnw test -Dtest=VendaServiceTest
+ ./mvnw test -Dtest=CategoriaServiceTest
+ ./mvnw test -Dtest=ProdutoServiceTest
+ ./mvnw test -Dtest=ProdutoValidationTest
+
+
+---------------------------------------------------------------------
+ 2) RODAR A APLICACAO
+---------------------------------------------------------------------
+
+ # Sobe a API em http://localhost:8080  (Ctrl+C para parar)
+ ./mvnw spring-boot:run
+
+ # Alternativa: gerar o .jar e rodar
+ ./mvnw clean package
+ java -jar target/GerenciamentoMercado-0.0.1-SNAPSHOT.jar
+
+ # Banco H2: passo a passo e consultas SQL na secao 7 deste arquivo.
+ # Resumo: http://localhost:8080/h2-console  |  JDBC URL: jdbc:h2:mem:mercado
+ #         User: sa  |  Password: (vazio)
+
+
+---------------------------------------------------------------------
+ 3) TESTAR A API (com a aplicacao rodando, em OUTRO terminal)
+---------------------------------------------------------------------
+ -i mostra o codigo de status HTTP da resposta.
+ Faca nesta ordem, pois produto precisa de categoria e venda de produto.
+
+ ----- Categorias -----
+
+ # Criar (201)
+ curl -i -X POST http://localhost:8080/categorias -H "Content-Type: application/json" -d '{"nome":"Alimentos"}'
+
+ # Listar todas (200)
+ curl -i http://localhost:8080/categorias
+
+ # Buscar por id (200)
+ curl -i http://localhost:8080/categorias/1
+
+ # Atualizar (200)
+ curl -i -X PUT http://localhost:8080/categorias/1 -H "Content-Type: application/json" -d '{"nome":"Alimentos e Bebidas"}'
+
+ ----- Produtos -----
+
+ # Criar (201)
+ curl -i -X POST http://localhost:8080/produtos -H "Content-Type: application/json" -d '{"nome":"Arroz 5kg","descricao":"Arroz branco tipo 1","preco":25.90,"quantidadeEstoque":10,"categoria":{"id":1}}'
+
+ # Listar todos (200)
+ curl -i http://localhost:8080/produtos
+
+ # Buscar por id (200)
+ curl -i http://localhost:8080/produtos/1
+
+ # Atualizar (200)
+ curl -i -X PUT http://localhost:8080/produtos/1 -H "Content-Type: application/json" -d '{"nome":"Arroz 5kg","descricao":"Arroz branco tipo 1","preco":27.50,"quantidadeEstoque":10,"categoria":{"id":1}}'
+
+ ----- Vendas -----
+
+ # Registrar venda de 3 unidades do produto 1 (201) -> estoque cai de 10 para 7
+ curl -i -X POST http://localhost:8080/vendas -H "Content-Type: application/json" -d '{"itens":[{"produto":{"id":1},"quantidade":3}]}'
+
+ # Conferir que o estoque baixou (quantidadeEstoque = 7)
+ curl -i http://localhost:8080/produtos/1
+
+ # Listar vendas (200) e buscar uma venda (200)
+ curl -i http://localhost:8080/vendas
+ curl -i http://localhost:8080/vendas/1
+
+
+---------------------------------------------------------------------
+ 4) TESTAR OS ERROS (para mostrar validacao e tratamento de erros)
+---------------------------------------------------------------------
+
+ # 400 - validacao: nome da categoria em branco
+ curl -i -X POST http://localhost:8080/categorias -H "Content-Type: application/json" -d '{"nome":""}'
+
+ # 400 - validacao: preco zero e estoque negativo
+ curl -i -X POST http://localhost:8080/produtos -H "Content-Type: application/json" -d '{"nome":"Feijao","preco":0,"quantidadeEstoque":-1,"categoria":{"id":1}}'
+
+ # 400 - produto sem categoria
+ curl -i -X POST http://localhost:8080/produtos -H "Content-Type: application/json" -d '{"nome":"Feijao","preco":8.50,"quantidadeEstoque":5}'
+
+ # 404 - produto inexistente
+ curl -i http://localhost:8080/produtos/99
+
+ # 404 - categoria inexistente ao cadastrar produto
+ curl -i -X POST http://localhost:8080/produtos -H "Content-Type: application/json" -d '{"nome":"Feijao","preco":8.50,"quantidadeEstoque":5,"categoria":{"id":99}}'
+
+ # 409 - categoria com nome duplicado (rode depois de ja ter criado "Alimentos e Bebidas")
+ curl -i -X POST http://localhost:8080/categorias -H "Content-Type: application/json" -d '{"nome":"Alimentos e Bebidas"}'
+
+ # 400 - venda sem itens
+ curl -i -X POST http://localhost:8080/vendas -H "Content-Type: application/json" -d '{"itens":[]}'
+
+ # 400 - venda com quantidade maior que o estoque
+ curl -i -X POST http://localhost:8080/vendas -H "Content-Type: application/json" -d '{"itens":[{"produto":{"id":1},"quantidade":999}]}'
+
+ # 400 - venda com quantidade zero
+ curl -i -X POST http://localhost:8080/vendas -H "Content-Type: application/json" -d '{"itens":[{"produto":{"id":1},"quantidade":0}]}'
+
+ # 404 - venda com produto inexistente
+ curl -i -X POST http://localhost:8080/vendas -H "Content-Type: application/json" -d '{"itens":[{"produto":{"id":99},"quantidade":1}]}'
+
+ # 400 - excluir categoria que ainda tem produtos
+ curl -i -X DELETE http://localhost:8080/categorias/1
+
+
+---------------------------------------------------------------------
+ 5) EXCLUIR (204)
+---------------------------------------------------------------------
+
+ # Criar um produto sem venda e exclui-lo
+ curl -i -X POST http://localhost:8080/produtos -H "Content-Type: application/json" -d '{"nome":"Sal","preco":3.50,"quantidadeEstoque":20,"categoria":{"id":1}}'
+ curl -i -X DELETE http://localhost:8080/produtos/2
+
+
+---------------------------------------------------------------------
+ 6) GIT E PIPELINE (GitHub Actions)
+---------------------------------------------------------------------
+
+ # Enviar o codigo para o GitHub (a pipeline roda sozinha no push)
+ git add .
+ git commit -m "mensagem do commit"
+ git push origin main
+
+ # Depois: no GitHub, aba "Actions" -> workflow "Pipeline CI - Gerenciamento Mercado"
+ # Ele roda: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+
+---------------------------------------------------------------------
+ 7) COMO ENTRAR NO BANCO H2
+---------------------------------------------------------------------
+
+ PASSO A PASSO
+ 1. Suba a aplicacao (e ela que mantem o banco ligado):
+        ./mvnw spring-boot:run
+    Espere aparecer no terminal a mensagem de que a aplicacao iniciou.
+ 2. Abra no navegador:
+        http://localhost:8080/h2-console
+ 3. Na tela de login, confira/preencha EXATAMENTE assim:
+        Saved Settings:  Generic H2 (Embedded)
+        Setting Name:    Generic H2 (Embedded)
+        Driver Class:    org.h2.Driver
+        JDBC URL:        jdbc:h2:mem:mercado
+        User Name:       sa
+        Password:        (deixe vazio)
+    ATENCAO: o campo JDBC URL vem preenchido com outro valor
+    (ex.: jdbc:h2:~/test). Troque para jdbc:h2:mem:mercado.
+ 4. Clique em "Connect".
+ 5. Na esquerda aparecem as tabelas: CATEGORIAS, PRODUTOS, VENDAS e
+    ITENS_VENDA. Escreva o SQL na caixa da direita e clique em "Run".
+
+ CONSULTAS PARA TESTAR (rode depois de cadastrar dados pela API)
+
+ -- Ver cada tabela
+ SELECT * FROM CATEGORIAS;
+ SELECT * FROM PRODUTOS;
+ SELECT * FROM VENDAS;
+ SELECT * FROM ITENS_VENDA;
+
+ -- Produtos com o nome da categoria (relacionamento Produto -> Categoria)
+ SELECT p.id, p.nome, p.preco, p.quantidade_estoque, c.nome AS categoria
+ FROM PRODUTOS p
+ JOIN CATEGORIAS c ON c.id = p.categoria_id;
+
+ -- Vendas com seus itens (relacionamento Venda -> ItemVenda -> Produto)
+ SELECT v.id AS venda, v.data_venda, p.nome AS produto,
+        i.quantidade, i.preco_unitario
+ FROM VENDAS v
+ JOIN ITENS_VENDA i ON i.venda_id = v.id
+ JOIN PRODUTOS p ON p.id = i.produto_id;
+
+ -- Conferir a baixa de estoque depois de uma venda
+ SELECT nome, quantidade_estoque FROM PRODUTOS;
+
+ PROBLEMAS COMUNS
+ - A pagina nao abre: a aplicacao nao esta rodando (passo 1).
+ - Erro "Database ... not found": o JDBC URL esta diferente de
+   jdbc:h2:mem:mercado (passo 3).
+ - Tabelas vazias: o banco e em memoria, os dados somem sempre que a
+   aplicacao para. Suba de novo e cadastre pela API (secao 3).
+ - Se a porta 8080 estiver ocupada, pare a outra aplicacao antes.
